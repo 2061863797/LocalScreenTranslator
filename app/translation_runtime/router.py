@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import replace
 
 from ..paths import resolve_path
@@ -40,6 +41,9 @@ class TranslationRouter:
         self._active_mode: str | None = None
         self._active_signature: tuple[str, str, str] | None = None
         self._ready = False
+        self._last_used = time.monotonic()
+        self._idle_thread: threading.Thread | None = None
+        self._closed = threading.Event()
 
     def desired_signature(self) -> tuple[str, str, str]:
         return "ai", str(self._cfg.get("model_path", "")), str(self._cfg.get("llama_device", "auto"))
@@ -82,6 +86,39 @@ class TranslationRouter:
             self._active_mode = mode
             self._active_signature = mode, path, device
             self._ready = True
+            self._last_used = time.monotonic()
+        self._start_idle_watcher()
+
+    def _idle_limit(self) -> float:
+        """空闲多少秒后卸载模型；0 表示不卸载。"""
+        try:
+            return max(0.0, float(self._cfg.get("llm_idle_unload_minutes", 10))) * 60
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _start_idle_watcher(self) -> None:
+        if self._idle_thread is not None and self._idle_thread.is_alive():
+            return
+        self._idle_thread = threading.Thread(
+            target=self._idle_loop, name="llama-idle-unload", daemon=True
+        )
+        self._idle_thread.start()
+
+    def _idle_loop(self) -> None:
+        while not self._closed.wait(30):
+            limit = self._idle_limit()
+            if limit <= 0 or not self._ai.loaded:
+                continue
+            if time.monotonic() - self._last_used < limit:
+                continue
+            # 正在翻译时拿不到锁，下一轮再看，绝不打断推理
+            if not self._lock.acquire(blocking=False):
+                continue
+            try:
+                if time.monotonic() - self._last_used >= limit:
+                    self._ai.unload()
+            finally:
+                self._lock.release()
 
     def _session(self, tag: str) -> tuple[threading.Event, int]:
         with self._events_lock:
@@ -145,11 +182,16 @@ class TranslationRouter:
                 return ""
             if not self.is_ready():
                 raise RuntimeError("翻译模型尚未就绪，请在设置中检查模型和设备")
-            request = TranslationRequest(
+            if not self._ai.loaded:  # 空闲卸载后按需重载
+                _, path, device = self._active_signature
+                self._ai.preload(path, device)
+            self._last_used = time.monotonic()
+            request =TranslationRequest(
                 text, source, target_language, mode, model_id, version,
                 cancelled.is_set,
             )
             value = self._infer_text(request)
+            self._last_used = time.monotonic()
         if cancelled.is_set():
             return ""
         if value and cache_enabled:
@@ -196,6 +238,7 @@ class TranslationRouter:
         self.cache.clear()
 
     def close(self) -> None:
+        self._closed.set()
         self.abort_inflight()
         with self._lock:
             self._ai.close()

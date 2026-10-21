@@ -5,6 +5,7 @@
   "threads": 8,
   "ctx_size": 2048,
   "batch_size": 512,
+  "llm_idle_unload_minutes": 10,
   "target_language": "简体中文",
   "ui_language": "zh",
   "max_tokens": 512,

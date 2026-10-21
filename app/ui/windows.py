@@ -489,6 +489,9 @@ class SettingsWindow(_DraggableMixin, QWidget):
         self._llama_device = QComboBox()
         for value in ("auto", "gpu", "cpu"):
             self._llama_device.addItem("", value)
+        self._idle_unload = QComboBox()
+        for minutes in (1, 3, 5, 10, 30, 60, 0):
+            self._idle_unload.addItem("", minutes)
         self._stack = QStackedWidget()
         self._stack.addWidget(self._page_general())
         self._stack.addWidget(self._page_hotkeys())
@@ -685,6 +688,15 @@ class SettingsWindow(_DraggableMixin, QWidget):
         for index, key in enumerate(("llama_device_auto", "llama_device_gpu", "llama_device_cpu")):
             self._llama_device.setItemText(index, tr(key))
         self._llama_device.setToolTip(tr("llama_device_tip"))
+        self._lab_idle_unload.setText(tr("idle_unload_label"))
+        self._lab_idle_unload.setToolTip(tr("idle_unload_tip"))
+        self._idle_unload.setToolTip(tr("idle_unload_tip"))
+        for index in range(self._idle_unload.count()):
+            minutes = self._idle_unload.itemData(index)
+            self._idle_unload.setItemText(
+                index, tr("idle_unload_never") if minutes == 0
+                else tr("idle_unload_minutes", n=minutes)
+            )
         self._lab_max_tokens.setText(tr("max_tokens_label"))
         self._lab_max_tokens.setToolTip(tr("max_tokens_tip"))
         self._max_tokens.setToolTip(tr("max_tokens_tip"))
@@ -849,7 +861,9 @@ class SettingsWindow(_DraggableMixin, QWidget):
         r2, self._lab_max_tokens = _form_row("max_tokens", self._max_tokens_widget)
         lay.addLayout(r0)
         lay.addWidget(self._model_note)
+        r3, self._lab_idle_unload = _form_row("", self._idle_unload)
         lay.addLayout(r1)
+        lay.addLayout(r3)
         lay.addLayout(r2)
         return self._wrap_scroll(card)
 
@@ -973,6 +987,10 @@ class SettingsWindow(_DraggableMixin, QWidget):
         )
         self._reload_model_choices()
         _set_combo_data(self._llama_device, cfg.get("llama_device", "auto"))
+        idle_minutes = int(cfg.get("llm_idle_unload_minutes", 10))
+        if self._idle_unload.findData(idle_minutes) < 0:  # 手改配置的非预设值
+            self._idle_unload.addItem(self._tr("idle_unload_minutes", n=idle_minutes), idle_minutes)
+        _set_combo_data(self._idle_unload, idle_minutes)
         max_tokens = int(cfg.get("max_tokens", 512))
         max_tokens_index = self._max_tokens.findData(max_tokens)
         if max_tokens_index >= 0:
@@ -1219,6 +1237,7 @@ class SettingsWindow(_DraggableMixin, QWidget):
             ),
             "max_tokens": max_tokens,
             "llama_device": selected_device,
+            "llm_idle_unload_minutes": int(self._idle_unload.currentData() or 0),
         }
         if selected_model:
             draft["model_path"] = to_portable_path(selected_model)

@@ -185,6 +185,15 @@ class LlamaNativeBackend:
                 dll.llama_model_free(model)
             raise RuntimeError("llama.cpp 无法加载 GGUF 模型或创建上下文；请检查设备与显存")
 
+    @property
+    def loaded(self) -> bool:
+        return bool(self._model and self._ctx)
+
+    def unload(self) -> None:
+        """只释放模型与上下文（显存/内存），保留 DLL，下次翻译前可快速重载。"""
+        with self._lock:
+            self._release_model()
+
     def _release_model(self) -> None:
         if self._dll is not None:
             if self._ctx:

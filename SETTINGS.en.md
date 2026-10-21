@@ -16,6 +16,7 @@ Open Settings from the tray. Saving applies model and device settings within the
 | Max output length | `max_tokens` | Default 512, allowed 64–8192; generation is capped by the context capacity remaining after the prompt |
 | CPU threads | `threads` | llama.cpp inference threads |
 | Context | `ctx_size` | Default 2048 |
+| Idle unload | `llm_idle_unload_minutes` | Default 10; frees VRAM after the model is idle this many minutes and reloads on the next translation (a few seconds); 0 = keep resident |
 | Translation cache | `translation_cache_enabled` | Disable future writes; clear old cache in History |
 | Local history | `history_enabled` | Disable future writes; clear old history in History |
 | UI language | `ui_language` | `zh` or `en` |

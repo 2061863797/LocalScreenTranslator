@@ -16,6 +16,7 @@
 | 单次最大输出长度 | `max_tokens` | 默认 512；可选 64–8192，实际生成不超过提示占用后剩余的上下文容量 |
 | CPU 线程 | `threads` | llama.cpp 推理线程数 |
 | 上下文 | `ctx_size` | 默认 2048 |
+| 空闲卸载 | `llm_idle_unload_minutes` | 默认 10；翻译模型空闲这么多分钟后释放显存，下次翻译自动重载（约几秒）；0=常驻 |
 | 翻译缓存 | `translation_cache_enabled` | 关闭后不再写入；旧缓存可在历史窗口清除 |
 | 本地历史 | `history_enabled` | 关闭后不再写入；旧历史可在历史窗口清除 |
 | 界面语言 | `ui_language` | `zh` 或 `en` |

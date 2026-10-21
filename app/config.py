@@ -25,6 +25,8 @@ DEFAULTS = {
     "threads": 8,
     "ctx_size": 2048,
     "batch_size": 512,
+    # 翻译模型空闲多少分钟后从显存卸载，下次翻译时自动重载（约 1~3 秒）；0=常驻不卸载
+    "llm_idle_unload_minutes": 10,
 
     # 翻译
     "target_language": "简体中文",   # 翻译结果统一使用该语言（翻译窗口内可随时切换）
