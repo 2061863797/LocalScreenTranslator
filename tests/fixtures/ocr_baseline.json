@@ -1,7 +1,7 @@
 {
   "cases": [
     {
-      "image": "docs/images/live-translation-overlay.png",
+      "image": "tests/fixtures/ocr/live-translation-overlay.png",
       "min_lines": 21,
       "max_lines": 25,
       "anchors": [
@@ -11,7 +11,7 @@
       ]
     },
     {
-      "image": "docs/images/window-picker.png",
+      "image": "tests/fixtures/ocr/window-picker.png",
       "min_lines": 12,
       "max_lines": 16,
       "anchors": [
@@ -21,7 +21,7 @@
       ]
     },
     {
-      "image": "docs/images/screenshot-translation-result.png",
+      "image": "tests/fixtures/ocr/screenshot-translation-result.png",
       "min_lines": 21,
       "max_lines": 25,
       "anchors": [
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "image": "docs/images/inline-annotation-mode.png",
+      "image": "tests/fixtures/ocr/inline-annotation-mode.png",
       "min_lines": 19,
       "max_lines": 23,
       "anchors": [
