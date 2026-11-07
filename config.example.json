@@ -8,6 +8,7 @@
   "llm_idle_unload_minutes": 10,
   "target_language": "简体中文",
   "ui_language": "zh",
+  "ui_theme": "dark",
   "max_tokens": 512,
   "history_enabled": true,
   "translation_cache_enabled": true,

@@ -36,6 +36,7 @@ from .ui.windows import (
     InputTranslateWindow,
     SettingsWindow,
 )
+from .ui.theme import application_style, current_theme, menu_style, set_theme
 from .pipelines import GenerationTracker, OneShotResult
 from .replacement import build_payload
 from .window_watcher import WindowWatcher
@@ -92,6 +93,10 @@ class App:
 
         self.cfg = config.load()
         set_language(self.cfg.get("ui_language", "zh"))
+        self._theme = set_theme(self.cfg.get("ui_theme", "dark"))
+        qapp = getattr(self, "qapp", None) or QApplication.instance()
+        if qapp is not None:
+            qapp.setStyleSheet(application_style(self._theme))
         self._refresh_application_name()
         self.log.info(
             "配置已加载 target=%s model=%s ui=%s",
@@ -260,10 +265,9 @@ class App:
 
     # ---------- 初始化 ----------
     def _build_tray(self):
-        from .ui.theme import MENU_STYLE
         self.tray = QSystemTrayIcon(_tray_icon())
         menu = QMenu()
-        menu.setStyleSheet(MENU_STYLE)
+        menu.setStyleSheet(menu_style(current_theme()))
         # (action, cfg_key, i18n_title_key)
         self._tray_hotkey_items: list[tuple[QAction, str, str]] = []
         for cfg_key, title_key, slot in [
@@ -342,6 +346,36 @@ class App:
                 w.apply_ui_language()
             except Exception:
                 pass
+
+    def apply_ui_theme(self, mode: object | None = None):
+        self._theme = set_theme(
+            self.cfg.get("ui_theme", "dark") if mode is None else mode
+        )
+        qapp = getattr(self, "qapp", None) or QApplication.instance()
+        if qapp is not None:
+            qapp.setStyleSheet(application_style(self._theme))
+        tray_menu = self.tray.contextMenu() if hasattr(self, "tray") else None
+        if tray_menu is not None:
+            tray_menu.setStyleSheet(menu_style(self._theme))
+        widgets = [
+            getattr(self, "settings_win", None),
+            getattr(self, "history_win", None),
+            getattr(self, "translate_win", None),
+            getattr(self, "subtitle", None),
+            getattr(self, "overlay_ctrl", None),
+            getattr(self, "screenshot_ctrl", None),
+            getattr(self, "region_frame", None),
+        ]
+        if qapp is not None:
+            widgets.extend(qapp.topLevelWidgets())
+        seen: set[int] = set()
+        for widget in widgets:
+            if widget is None or id(widget) in seen:
+                continue
+            seen.add(id(widget))
+            apply_theme = getattr(widget, "apply_theme", None)
+            if apply_theme is not None:
+                apply_theme(self._theme)
 
     def _refresh_application_name(self):
         name = _t("app_name")
@@ -1437,6 +1471,7 @@ class App:
                 "；".join(conflicts)[:200],
                 QSystemTrayIcon.MessageIcon.Warning,
             )
+        self.apply_ui_theme(self.cfg.get("ui_theme", "dark"))
         self.apply_ui_language()
         self.translate_win.sync_language_from_cfg()
         target = str(self.cfg.get("target_language", "简体中文"))

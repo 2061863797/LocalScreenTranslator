@@ -44,9 +44,13 @@ from ..paths import (
 from .overlay_base import _DraggableMixin
 from .theme import (
     CornerSizeGrip,
-    FLOAT_PANEL_STYLE,
-    SETTINGS_STYLE,
+    abstract_item_view_style,
     apply_frameless_float,
+    current_theme,
+    float_panel_style,
+    normalize_theme,
+    settings_style,
+    theme_colors,
 )
 from ..i18n import t as _ti
 from ..i18n import t_lang
@@ -244,7 +248,6 @@ def _form_row(label: str, widget: QWidget):
     row.setSpacing(12)
     lab = QLabel(label)
     lab.setMinimumWidth(120)
-    lab.setStyleSheet("color:rgba(255,255,255,200);")
     row.addWidget(lab)
     row.addWidget(widget, stretch=1)
     return row, lab
@@ -402,11 +405,16 @@ class SettingsWindow(_DraggableMixin, QWidget):
         self._runtime_state = {"llama": ("pending", ""), "ocr": ("pending", "")}
         self._log_auto_scroll = True
         self._lang = "en" if str(cfg.get("ui_language", "zh")).lower().startswith("en") else "zh"
+        self._theme = normalize_theme(cfg.get("ui_theme", "dark"))
 
         self._ui_lang = QComboBox()
         self._ui_lang.addItem("中文", "zh")
         self._ui_lang.addItem("English", "en")
         self._ui_lang.setCurrentIndex(1 if self._lang == "en" else 0)
+        self._theme_mode = QComboBox()
+        self._theme_mode.addItem("", "dark")
+        self._theme_mode.addItem("", "light")
+        self._theme_mode.setCurrentIndex(1 if self._theme == "light" else 0)
 
         self._target = QComboBox()
         self._target.addItems(LANGUAGES)
@@ -570,7 +578,7 @@ class SettingsWindow(_DraggableMixin, QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(container)
-        self.setStyleSheet(SETTINGS_STYLE)
+        self.apply_theme(self._theme)
 
         get_log_emitter().line.connect(
             self._append_log_line, Qt.ConnectionType.QueuedConnection
@@ -582,6 +590,32 @@ class SettingsWindow(_DraggableMixin, QWidget):
 
     def _tr(self, key: str, **kwargs) -> str:
         return t_lang(self._lang, key, **kwargs)
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self.setStyleSheet(settings_style(self._theme))
+        colors = theme_colors(self._theme)
+        self._watch_interval_hint.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:11px;"
+        )
+        self._history_privacy_tip.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:12px;"
+        )
+        self._model_note.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:12px;"
+        )
+        self._hint_ui_lang.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:11px;"
+        )
+        self._hint_ui_theme.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:11px;"
+        )
+        for grip in self.findChildren(CornerSizeGrip):
+            grip.apply_theme(self._theme)
+        for combo in self.findChildren(QComboBox):
+            combo.view().setStyleSheet(abstract_item_view_style(self._theme))
+        self._refresh_runtime_status()
+        self.update()
 
     def _preview_ui_language(self):
         """在设置页即时预览所选语言，保存后再写入全局配置。"""
@@ -609,6 +643,10 @@ class SettingsWindow(_DraggableMixin, QWidget):
 
         self._lab_ui_lang.setText(tr("ui_lang"))
         self._hint_ui_lang.setText(tr("ui_lang_hint"))
+        self._lab_ui_theme.setText(tr("ui_theme"))
+        self._hint_ui_theme.setText(tr("ui_theme_hint"))
+        self._theme_mode.setItemText(0, tr("theme_dark"))
+        self._theme_mode.setItemText(1, tr("theme_light"))
         self._card_general_title.setText(tr("card_general"))
         self._card_general_hint.setText(tr("card_general_hint"))
         if hasattr(self, "_card_runtime_title") and self._card_runtime_title is not None:
@@ -718,6 +756,7 @@ class SettingsWindow(_DraggableMixin, QWidget):
 
     def _wrap_scroll(self, *widgets: QWidget) -> QWidget:
         page = QWidget()
+        page.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 2, 0)
         lay.setSpacing(12)
@@ -730,7 +769,11 @@ class SettingsWindow(_DraggableMixin, QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
         scroll.setWidget(page)
+        # 显式设置滚动区域和外层页面，避免不同 Windows 主题回退为纯白。
+        scroll.viewport().setStyleSheet("background: transparent;")
         wrap = QWidget()
+        # 页面空白区域保持底板颜色，泛白效果只由卡片提供。
+        wrap.setStyleSheet("background: transparent;")
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(0, 0, 0, 0)
         wl.addWidget(scroll)
@@ -765,8 +808,12 @@ class SettingsWindow(_DraggableMixin, QWidget):
         lay1.addLayout(r1)
         self._hint_ui_lang = QLabel()
         self._hint_ui_lang.setWordWrap(True)
-        self._hint_ui_lang.setStyleSheet("color:rgba(255,255,255,120);font-size:11px;")
         lay1.addWidget(self._hint_ui_lang)
+        r_theme, self._lab_ui_theme = _form_row("", self._theme_mode)
+        lay1.addLayout(r_theme)
+        self._hint_ui_theme = QLabel()
+        self._hint_ui_theme.setWordWrap(True)
+        lay1.addWidget(self._hint_ui_theme)
         r2, self._lab_target = _form_row("", self._target)
         lay1.addLayout(r2)
         r3, self._lab_translation_font_size = _form_row(
@@ -800,6 +847,7 @@ class SettingsWindow(_DraggableMixin, QWidget):
     def _refresh_runtime_status(self):
         if not hasattr(self, "_runtime_text"):
             return
+        colors = theme_colors(getattr(self, "_theme", "dark"))
         labels = {"llama": self._tr("runtime_llama"), "ocr": self._tr("runtime_ocr")}
         state_keys = {
             "pending": "runtime_pending", "ok": "runtime_ok", "fail": "runtime_fail"
@@ -816,12 +864,12 @@ class SettingsWindow(_DraggableMixin, QWidget):
         if failed:
             self._runtime_text.setStyleSheet(
                 "background:rgba(255,70,70,30);border:1px solid rgba(255,80,80,90);"
-                "border-radius:6px;padding:6px 10px;color:#ffcccc;font-size:12px;"
+                f"border-radius:6px;padding:6px 10px;color:{'#7f1d1d' if colors.mode == 'light' else '#ffcccc'};font-size:12px;"
             )
         else:
             self._runtime_text.setStyleSheet(
                 "background:rgba(0,180,100,25);border:1px solid rgba(0,200,120,70);"
-                "border-radius:6px;padding:6px 10px;color:#d0ffe6;font-size:12px;"
+                f"border-radius:6px;padding:6px 10px;color:{'#166534' if colors.mode == 'light' else '#d0ffe6'};font-size:12px;"
             )
         self._runtime_retry.setVisible(failed)
 
@@ -891,6 +939,7 @@ class SettingsWindow(_DraggableMixin, QWidget):
         lay.addLayout(bar)
         lay.addWidget(self._log_view, stretch=1)
         page = QWidget()
+        page.setStyleSheet("background: transparent;")
         pl = QVBoxLayout(page)
         pl.setContentsMargins(0, 0, 0, 0)
         pl.addWidget(card)
@@ -950,6 +999,10 @@ class SettingsWindow(_DraggableMixin, QWidget):
     def reload_from_cfg(self):
         cfg = self._cfg
         self._lang = "en" if str(cfg.get("ui_language", "zh")).lower().startswith("en") else "zh"
+        self._theme = normalize_theme(cfg.get("ui_theme", "dark"))
+        self._theme_mode.blockSignals(True)
+        self._theme_mode.setCurrentIndex(1 if self._theme == "light" else 0)
+        self._theme_mode.blockSignals(False)
         self._ui_lang.blockSignals(True)
         self._ui_lang.setCurrentIndex(1 if self._lang == "en" else 0)
         self._ui_lang.blockSignals(False)
@@ -1211,6 +1264,7 @@ class SettingsWindow(_DraggableMixin, QWidget):
             return
         draft = {
             "ui_language": self._lang,
+            "ui_theme": normalize_theme(self._theme_mode.currentData()),
             "target_language": self._target.currentText(),
             "history_enabled": self._history_enabled.isChecked(),
             "translation_cache_enabled": self._translation_cache_enabled.isChecked(),
@@ -1281,6 +1335,7 @@ class HistoryWindow(_DraggableMixin, QWidget):
 
     def __init__(self, storage, on_open=None, on_clear_cache=None):
         super().__init__()
+        self._theme = current_theme()
         apply_frameless_float(self)
         self.resize(640, 420)
         self.setMinimumSize(400, 260)
@@ -1302,7 +1357,6 @@ class HistoryWindow(_DraggableMixin, QWidget):
         self._table.customContextMenuRequested.connect(self._show_context_menu)
 
         self._tip = QLabel()
-        self._tip.setStyleSheet("color:rgba(255,255,255,140);font-size:11px;")
         self._search = QLineEdit()
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._filter_history)
@@ -1327,7 +1381,6 @@ class HistoryWindow(_DraggableMixin, QWidget):
         title_bar = QHBoxLayout()
         title_bar.setContentsMargins(4, 2, 2, 2)
         self._title_lbl = QLabel()
-        self._title_lbl.setStyleSheet("font-size:14px;font-weight:600;")
         btn_close = QPushButton("×")
         btn_close.setObjectName("closeBtn")
         btn_close.setFixedSize(28, 26)
@@ -1362,8 +1415,24 @@ class HistoryWindow(_DraggableMixin, QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(container)
-        self.setStyleSheet(FLOAT_PANEL_STYLE)
+        self.apply_theme(self._theme)
         self.apply_ui_language()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        colors = theme_colors(self._theme)
+        self.setStyleSheet(float_panel_style(self._theme))
+        self._tip.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:11px;"
+        )
+        self._title_lbl.setStyleSheet(
+            f"font-size:14px;font-weight:600;color:{colors.text};"
+        )
+        for grip in self.findChildren(CornerSizeGrip):
+            grip.apply_theme(self._theme)
+        for combo in self.findChildren(QComboBox):
+            combo.view().setStyleSheet(abstract_item_view_style(self._theme))
+        self.update()
 
     def _show_context_menu(self, pos):
         item = self._table.itemAt(pos)
@@ -1555,6 +1624,7 @@ class InputTranslateWindow(_DraggableMixin, QWidget):
         self.setMinimumSize(320, 220)
         self._translator = translator
         self._cfg = cfg
+        self._theme = normalize_theme(cfg.get("ui_theme", "dark"))
         self._ensure_ready = ensure_ready  # 可选 () -> bool
         self._on_target_language_changed = on_target_language_changed
         self._pinned = False
@@ -1586,17 +1656,17 @@ class InputTranslateWindow(_DraggableMixin, QWidget):
         self._btn_inplace.clicked.connect(self.inplace_requested.emit)
         self._btn_inplace.setVisible(False)
         self._lab_source = QLabel()
-        self._lab_source.setStyleSheet("font-weight:600;font-size:12px;color:rgba(255,255,255,220);")
+        self._lab_source.setStyleSheet("font-weight:600;font-size:12px;")
         self._lab_source_count = QLabel()
-        self._lab_source_count.setStyleSheet("font-size:11px;color:rgba(255,255,255,120);")
+        self._lab_source_count.setStyleSheet("font-size:11px;")
         self._btn_clear_source = QPushButton()
         self._btn_clear_source.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_clear_source.clicked.connect(self._clear_source)
 
         self._lab_translation = QLabel()
-        self._lab_translation.setStyleSheet("font-weight:600;font-size:12px;color:rgba(255,255,255,220);")
+        self._lab_translation.setStyleSheet("font-weight:600;font-size:12px;")
         self._lab_trans_count = QLabel()
-        self._lab_trans_count.setStyleSheet("font-size:11px;color:rgba(255,255,255,120);")
+        self._lab_trans_count.setStyleSheet("font-size:11px;")
 
         self._btn_copy_source = QPushButton()
         self._btn_copy_source.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1659,10 +1729,32 @@ class InputTranslateWindow(_DraggableMixin, QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(container)
 
-        self.setStyleSheet(FLOAT_PANEL_STYLE)
+        self.apply_theme(self._theme)
         self.apply_ui_language()
         self.sync_font_size_from_cfg()
         self._update_counts()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        colors = theme_colors(self._theme)
+        self.setStyleSheet(float_panel_style(self._theme))
+        self._lab_source.setStyleSheet(
+            f"font-weight:600;font-size:12px;color:{colors.text};"
+        )
+        self._lab_source_count.setStyleSheet(
+            f"font-size:11px;color:{colors.text_subtle};"
+        )
+        self._lab_translation.setStyleSheet(
+            f"font-weight:600;font-size:12px;color:{colors.text};"
+        )
+        self._lab_trans_count.setStyleSheet(
+            f"font-size:11px;color:{colors.text_subtle};"
+        )
+        for grip in self.findChildren(CornerSizeGrip):
+            grip.apply_theme(self._theme)
+        for combo in self.findChildren(QComboBox):
+            combo.view().setStyleSheet(abstract_item_view_style(self._theme))
+        self.update()
 
     def eventFilter(self, watched, event):
         """支持在输入框内按 Ctrl+Enter 快速翻译。"""

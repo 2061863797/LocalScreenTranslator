@@ -15,6 +15,7 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QWidget
 
 from ..applog import get_logger
+from .theme import current_theme, message_box_style, toast_style
 
 if TYPE_CHECKING:
     pass
@@ -342,6 +343,7 @@ def topmost_message(
     from PySide6.QtWidgets import QMessageBox
 
     box = QMessageBox(parent)
+    box.setStyleSheet(message_box_style(current_theme()))
     box.setWindowTitle(title)
     box.setText(text)
     kind = {
@@ -398,19 +400,7 @@ def show_toast(
     from PySide6.QtCore import QEasingCurve, QPropertyAnimation
     from PySide6.QtWidgets import QGraphicsOpacityEffect
 
-    toast.setStyleSheet(
-        """
-        QLabel {
-            background: rgba(18, 22, 32, 235);
-            color: #ffffff;
-            border: 1px solid rgba(0, 180, 255, 110);
-            border-radius: 18px;
-            padding: 8px 22px;
-            font-size: 13px;
-            font-weight: 600;
-        }
-        """
-    )
+    toast.setStyleSheet(toast_style(current_theme()))
     toast.setText(f"✓  {text}")
     toast.adjustSize()
 

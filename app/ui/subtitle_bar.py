@@ -40,10 +40,11 @@ from .overlay_base import (
     MSG,
 )
 from .theme import (
-    CTRL_STYLE,
-    PANEL_QCOLOR,
-    SCROLLBAR_STYLE,
-    TEXT_QCOLOR,
+    current_theme,
+    ctrl_style,
+    normalize_theme,
+    scrollbar_style,
+    theme_colors,
 )
 from .overlay_base import dispatch_set_overlay_layer as set_overlay_layer
 from .topmost import restack_above_owner
@@ -61,7 +62,8 @@ class _SubtitleVScroll(QWidget):
         self._bar = bar
         self._bar_widget = QScrollBar(Qt.Orientation.Vertical, self)
         # 与翻译结果窗同系：深底 + 浅色滑块（非高饱和蓝）
-        self._bar_widget.setStyleSheet(SCROLLBAR_STYLE)
+        self._theme = bar._theme
+        self._bar_widget.setStyleSheet(scrollbar_style(self._theme))
         self._bar_widget.valueChanged.connect(self._bar.set_scroll)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(1, 2, 1, 2)
@@ -83,6 +85,10 @@ class _SubtitleVScroll(QWidget):
     def set_enabled(self, on: bool):
         self._bar_widget.setEnabled(bool(on))
 
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self._bar_widget.setStyleSheet(scrollbar_style(self._theme))
+
 
 
 
@@ -96,6 +102,7 @@ class _SubtitleResizeGrip(QWidget):
         self.setCursor(Qt.CursorShape.SizeFDiagCursor)
         self.setMouseTracking(True)
         self._bar = bar
+        self._theme = bar._theme
         self._origin: tuple | None = None
         self._hovered = False
         self._dragging = False
@@ -126,8 +133,9 @@ class _SubtitleResizeGrip(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w, h = self.width(), self.height()
         if self._hovered or self._dragging:
-            p.setPen(QPen(QColor(255, 255, 255, 120), 1))
-            p.setBrush(QColor(255, 255, 255, 45))
+            rgb = theme_colors(self._bar._theme).grip_rgb
+            p.setPen(QPen(QColor(*rgb, 120), 1))
+            p.setBrush(QColor(*rgb, 45))
             p.drawRoundedRect(QRect(1, 1, w - 2, h - 2), 4, 4)
             alphas = (255, 220, 180, 140)
         else:
@@ -135,7 +143,8 @@ class _SubtitleResizeGrip(QWidget):
 
         for i, alpha in enumerate(alphas):
             off = 4 + i * 4
-            p.setPen(QPen(QColor(255, 255, 255, alpha), 1.8 if (self._hovered or self._dragging) else 1.6))
+            rgb = theme_colors(self._bar._theme).grip_rgb
+            p.setPen(QPen(QColor(*rgb, alpha), 1.8 if (self._hovered or self._dragging) else 1.6))
             p.drawLine(w - 3, h - off, w - off, h - 3)
 
     def mousePressEvent(self, event):
@@ -222,6 +231,7 @@ class _SubtitleCtrl(QWidget):
         self.setObjectName("ctrl")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._bar = bar
+        self._theme = bar._theme
         self._drag_offset = None
         self._mode_compact = 0
         self._region_frame = None
@@ -271,9 +281,21 @@ class _SubtitleCtrl(QWidget):
         self._lay.addWidget(self._btn_close)
 
         self.setFixedHeight(self._bar._STATUS_BAR_H)
-        self.setStyleSheet(CTRL_STYLE)
+        self.apply_theme(self._theme)
         self.sync_checked(bar.mode)
         self.apply_ui_language()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self.setStyleSheet(ctrl_style(self._theme))
+        self._drag_handle.apply_theme(self._theme)
+        vscroll = getattr(self._bar, "_vscroll", None)
+        if vscroll is not None:
+            vscroll.apply_theme(self._theme)
+        apply_theme = getattr(self._language_button, "apply_theme", None)
+        if apply_theme is not None:
+            apply_theme(self._theme)
+        self.update()
 
     def bind_region_frame(self, frame) -> None:
         self._region_frame = frame
@@ -408,6 +430,7 @@ class SubtitleBar(_CaptureAllowedMixin, QWidget):
 
     def __init__(self):
         super().__init__()
+        self._theme = current_theme()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.mode = "follow"
@@ -435,6 +458,12 @@ class SubtitleBar(_CaptureAllowedMixin, QWidget):
         self.resize(self._MIN_W, self._DEFAULT_H + self._FRAME_TOP)
         self._layer_owner: int | None = None
         self._capture_visible = True
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self._ctrl.apply_theme(self._theme)
+        self._vscroll.apply_theme(self._theme)
+        self.update()
 
     def is_single_hwnd(self) -> bool:
         """Returns True if self is top-level window and all controls are child widgets sharing its HWND."""
@@ -961,7 +990,8 @@ class SubtitleBar(_CaptureAllowedMixin, QWidget):
 
         # 2. 绘制半透明圆角底板
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(PANEL_QCOLOR)
+        colors = theme_colors(self._theme)
+        painter.setBrush(colors.qcolor(colors.panel_rgb))
         panel_w = self.panel_width()
         frame_rect = QRect(0, self._FRAME_TOP, panel_w, self.content_height())
         if frame_rect.width() > 1 and frame_rect.height() > 1:
@@ -978,7 +1008,7 @@ class SubtitleBar(_CaptureAllowedMixin, QWidget):
             max(10, self.content_height() - pt - py),
         )
         painter.setFont(self._font)
-        painter.setPen(TEXT_QCOLOR)
+        painter.setPen(colors.qcolor(colors.text_rgb))
         painter.setClipRect(text_rect)
         # 内容整体上移实现滚动
         draw_rect = text_rect.translated(0, -self._scroll)

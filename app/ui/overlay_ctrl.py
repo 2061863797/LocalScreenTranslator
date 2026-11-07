@@ -23,7 +23,7 @@ from .overlay_base import (
     _move_if_changed,
     _show_once,
 )
-from .theme import CTRL_STYLE
+from .theme import current_theme, ctrl_style, normalize_theme
 
 
 class _RegionDragHandle(_DragHandle):
@@ -88,6 +88,7 @@ class OverlayCtrl(_FloatingCtrlMixin, _CaptureAllowedMixin, QWidget):
         super().__init__()
         assert kind in ("watch", "screenshot")
         self._kind = kind
+        self._theme = current_theme()
         self.setWindowFlags(_FLAGS_TOP)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._region_frame = None
@@ -137,7 +138,7 @@ class OverlayCtrl(_FloatingCtrlMixin, _CaptureAllowedMixin, QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(container)
-        self.setStyleSheet(CTRL_STYLE)
+        self.apply_theme(self._theme)
         self.apply_ui_language()
         self.set_region_controls_visible(False)
 
@@ -175,6 +176,16 @@ class OverlayCtrl(_FloatingCtrlMixin, _CaptureAllowedMixin, QWidget):
             btn.setFixedHeight(26)
             btn.setStyleSheet("padding:2px 8px;font-size:12px;")
         self.adjustSize()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self.setStyleSheet(ctrl_style(self._theme))
+        self._handle.apply_theme(self._theme)
+        self._overlay_handle.apply_theme(self._theme)
+        apply_theme = getattr(self._language_button, "apply_theme", None)
+        if apply_theme is not None:
+            apply_theme(self._theme)
+        self.update()
 
     def set_drag_target(self, widget: QWidget | None) -> None:
         """截屏控制条的拖动手柄所移动的覆盖层。"""

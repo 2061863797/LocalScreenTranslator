@@ -32,6 +32,7 @@ DEFAULTS = {
     "target_language": "简体中文",   # 翻译结果统一使用该语言（翻译窗口内可随时切换）
     # 设置窗口界面语言：zh | en
     "ui_language": "zh",
+    "ui_theme": "dark",
     # 单次生成上限；屏幕翻译通常几百 token 内，过大只浪费上限预留
     "max_tokens": 512,
     # 本地明文历史；可在设置中关闭，并可在历史窗口手动清空
@@ -173,6 +174,8 @@ def _validated_values(raw: object) -> dict:
         out.pop("ocr_device_id")
     if "llama_device" in out and out["llama_device"].lower() not in ("auto", "gpu", "cpu"):
         out.pop("llama_device")
+    if "ui_theme" in out and out["ui_theme"].lower() not in ("dark", "light"):
+        out.pop("ui_theme")
     if "subtitle_mode" in out and out["subtitle_mode"] not in ("follow", "free", "pinned"):
         out.pop("subtitle_mode")
     if "region_watch_display_mode" in out and out["region_watch_display_mode"] not in ("subtitle", "replace"):

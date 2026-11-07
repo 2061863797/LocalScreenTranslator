@@ -11,6 +11,7 @@ from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from ..capture import set_window_capture_excluded
+from .theme import current_theme, drag_handle_style, normalize_theme
 
 _FLAGS_TOP = (
     Qt.WindowType.FramelessWindowHint
@@ -159,10 +160,12 @@ class _DragHandle(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFixedSize(20, height)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
-        self.setStyleSheet(
-            "QLabel#dragHandle{background:transparent;border:none;color:rgba(255,255,255,180);font-size:15px;padding:0;}"
-            "QLabel#dragHandle:hover{color:#ffffff;}"
-        )
+        self._theme = current_theme()
+        self.apply_theme(self._theme)
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self.setStyleSheet(drag_handle_style(self._theme))
 
     # 子类覆盖的钩子
     def _can_drag(self) -> bool:

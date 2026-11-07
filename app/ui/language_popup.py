@@ -19,54 +19,7 @@ from PySide6.QtWidgets import (
 
 from ..i18n import t as _t
 from ..translation_runtime.languages import LANGUAGES
-
-_LANG_POPUP_CONTAINER_STYLE = """
-QWidget#langPopupContainer {
-    background-color: rgba(18, 22, 32, 248);
-    border: 1px solid rgba(255, 255, 255, 38);
-    border-radius: 12px;
-}
-QLabel#popupTitle {
-    color: rgba(255, 255, 255, 175);
-    font-size: 11px;
-    font-weight: 600;
-    padding-left: 2px;
-}
-"""
-
-_LANG_ITEM_STYLE = """
-QPushButton {
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    color: #d8e2ea;
-    font-size: 12px;
-    text-align: left;
-    padding: 4px 10px;
-}
-QPushButton:hover {
-    background: rgba(255, 255, 255, 25);
-    color: #ffffff;
-}
-"""
-
-_LANG_ITEM_ACTIVE_STYLE = """
-QPushButton {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgba(0, 180, 255, 210), stop:1 rgba(0, 120, 230, 230));
-    border: 1px solid rgba(0, 220, 255, 140);
-    border-radius: 6px;
-    color: #ffffff;
-    font-size: 12px;
-    font-weight: bold;
-    text-align: left;
-    padding: 4px 10px;
-}
-QPushButton:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgba(0, 195, 255, 235), stop:1 rgba(0, 135, 245, 250));
-}
-"""
+from .theme import current_theme, language_popup_style, normalize_theme
 
 
 class LanguageSelectPopup(QWidget):
@@ -83,6 +36,8 @@ class LanguageSelectPopup(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._current_target = current_target
+        self._theme = current_theme()
+        self._buttons: list[QPushButton] = []
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(10, 10, 10, 10)
@@ -90,7 +45,8 @@ class LanguageSelectPopup(QWidget):
 
         container = QWidget(self)
         container.setObjectName("langPopupContainer")
-        container.setStyleSheet(_LANG_POPUP_CONTAINER_STYLE)
+        self._container = container
+        container.setStyleSheet(language_popup_style(self._theme))
 
         shadow = QGraphicsDropShadowEffect(container)
         shadow.setBlurRadius(16)
@@ -122,16 +78,22 @@ class LanguageSelectPopup(QWidget):
             col = i // 7
             btn = QPushButton(container)
             is_active = (name == self._current_target)
-            btn.setStyleSheet(_LANG_ITEM_ACTIVE_STYLE if is_active else _LANG_ITEM_STYLE)
+            btn.setObjectName("langItemActive" if is_active else "langItem")
             btn.setText(f"✔  {name}" if is_active else f"   {name}")
             btn.setFixedHeight(28)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _=False, val=name: self._on_selected(val))
+            self._buttons.append(btn)
             grid.addWidget(btn, row, col)
 
         box_lay.addLayout(grid)
         root_layout.addWidget(container)
         self.setFixedSize(330, 286)
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self._container.setStyleSheet(language_popup_style(self._theme))
+        self.update()
 
     def _on_selected(self, lang: str):
         self.language_selected.emit(lang)
@@ -162,6 +124,7 @@ class LanguagePairButton(QPushButton):
         self._target = "简体中文"
         self._compact = False
         self._popup = None
+        self._theme = current_theme()
         self.setFixedHeight(26)
         self.setStyleSheet("padding:3px 8px;font-size:12px;")
         self.clicked.connect(self._open_menu)
@@ -185,6 +148,14 @@ class LanguagePairButton(QPushButton):
         if not compact:
             self.setMaximumWidth(16777215)
         self.sync_languages("自动", self._target)
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        popup = self._popup
+        if popup is not None:
+            apply_theme = getattr(popup, "apply_theme", None)
+            if apply_theme is not None:
+                apply_theme(self._theme)
 
     def _open_menu(self) -> None:
         if self._popup is not None:

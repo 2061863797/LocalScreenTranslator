@@ -26,7 +26,7 @@ from .overlay_base import (
     _show_once,
     dispatch_set_overlay_layer as set_overlay_layer,
 )
-from .theme import BORDER_QCOLOR, CTRL_STYLE, paint_size_grip
+from .theme import current_theme, ctrl_style, normalize_theme, paint_size_grip, theme_colors
 
 
 class _RegionFrameDragHandle(_DragHandle):
@@ -59,6 +59,7 @@ class _RegionCtrl(_FloatingCtrlMixin, _CaptureAllowedMixin, QWidget):
         self.setWindowFlags(_FLAGS_TOP)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._frame = frame
+        self._theme = frame._theme
         self._drag_offset = None
         container = QWidget()
         container.setObjectName("regCtrl")
@@ -77,7 +78,7 @@ class _RegionCtrl(_FloatingCtrlMixin, _CaptureAllowedMixin, QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(container)
-        self.setStyleSheet(CTRL_STYLE)
+        self.apply_theme(self._theme)
         self.apply_ui_language()
         self._layer_owner: int | None = None
 
@@ -85,6 +86,12 @@ class _RegionCtrl(_FloatingCtrlMixin, _CaptureAllowedMixin, QWidget):
         self._handle.setToolTip(_t("frame_drag"))
         self._sync_pin_text()
         self.adjustSize()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self.setStyleSheet(ctrl_style(self._theme))
+        self._handle.apply_theme(self._theme)
+        self.update()
 
     def _sync_pin_text(self):
         on = self._frame.pinned
@@ -138,6 +145,7 @@ class RegionWatchFrame(_CaptureAllowedMixin, QWidget):
 
     def __init__(self):
         super().__init__()
+        self._theme = current_theme()
         self.setWindowFlags(_FLAGS_TOP)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
@@ -160,6 +168,11 @@ class RegionWatchFrame(_CaptureAllowedMixin, QWidget):
     def apply_ui_language(self):
         self._ctrl.apply_ui_language()
         self._place_ctrl()
+        self.update()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        self._ctrl.apply_theme(self._theme)
         self.update()
 
     def restack_layer(self) -> None:
@@ -368,10 +381,11 @@ class RegionWatchFrame(_CaptureAllowedMixin, QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         w, h = self.width(), self.height()
         # 仅识别区描边（与窗口翻译一致：控制在外侧浮层，不自绘顶栏）
-        painter.setPen(QPen(BORDER_QCOLOR, 2))
+        colors = theme_colors(self._theme)
+        painter.setPen(QPen(colors.qcolor(colors.border_rgb), 2))
         painter.drawRect(1, 1, max(0, w - 3), max(0, h - 3))
         if not self._pinned:
             painter.save()
             painter.translate(w - 18, h - 18)
-            paint_size_grip(painter, 18, 18)
+            paint_size_grip(painter, 18, 18, self._theme)
             painter.restore()

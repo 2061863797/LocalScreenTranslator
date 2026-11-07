@@ -17,7 +17,14 @@ from PySide6.QtWidgets import (
 
 from .. import capture
 from ..i18n import t as _t
-from .theme import CornerSizeGrip, FLOAT_PANEL_STYLE, apply_frameless_float
+from .theme import (
+    CornerSizeGrip,
+    apply_frameless_float,
+    current_theme,
+    float_panel_style,
+    normalize_theme,
+    theme_colors,
+)
 from .topmost import center_on_cursor_screen, raise_to_front
 
 
@@ -26,6 +33,7 @@ class WindowPicker(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._theme = current_theme()
         apply_frameless_float(self, tool=False)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.resize(460, 420)
@@ -80,7 +88,7 @@ class WindowPicker(QDialog):
         inner.setSpacing(8)
         inner.addLayout(title_bar)
         self._hint = QLabel()
-        self._hint.setStyleSheet("color:rgba(255,255,255,140);font-size:11px;")
+        self._hint.setStyleSheet("font-size:11px;")
         inner.addWidget(self._hint)
         inner.addWidget(self._search)
         inner.addWidget(self._list, stretch=1)
@@ -94,8 +102,22 @@ class WindowPicker(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(container)
-        self.setStyleSheet(FLOAT_PANEL_STYLE)
+        self.apply_theme(self._theme)
         self.apply_ui_language()
+
+    def apply_theme(self, mode: object) -> None:
+        self._theme = normalize_theme(mode)
+        colors = theme_colors(self._theme)
+        self.setStyleSheet(float_panel_style(self._theme))
+        self._title_lbl.setStyleSheet(
+            f"font-size:14px;font-weight:600;color:{colors.text};"
+        )
+        self._hint.setStyleSheet(
+            f"color:{colors.text_subtle};font-size:11px;"
+        )
+        for grip in self.findChildren(CornerSizeGrip):
+            grip.apply_theme(self._theme)
+        self.update()
 
     def apply_ui_language(self):
         self.setWindowTitle(_t("pick_title"))
