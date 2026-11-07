@@ -34,3 +34,7 @@ Place the OCR files `manifest.json`, `det.onnx`, `rec.onnx`, and `characters.txt
 ## In-place replacement
 
 `replace` covers each source row with its sampled background color and draws the translation in the source text color and size, translating multi-line paragraphs as one unit. Colors are detected automatically. Window live translation always uses the overlay. Annotation mode was removed: old annotation settings load as the in-place replacement, and legacy fields such as `annotate_text_color` and `region_watch_annotate` are dropped on the next save.
+
+## UI theme
+
+Choose Dark mode or Daylight mode under Settings → General → UI theme. The selected theme applies to settings, translation windows, history, subtitle bars, control bars, menus, and dialogs immediately after saving. The configuration key is `ui_theme`, with `dark` and `light` values.

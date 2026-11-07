@@ -127,3 +127,4 @@ Under Tray → Settings → Advanced, import a compatible GGUF by direct path or
 | Data and logs location | Portable mode uses the app directory; the installer uses `%LOCALAPPDATA%\LocalScreenTranslator` |
 
 [Settings](./SETTINGS.en.md) · [Runtime files](./runtime/README.en.md) · [Third-party notices](./NOTICE) · [Source license](./LICENSE)
+Switch between Dark mode and Daylight mode in Settings → General → UI theme. The choice applies immediately to the application windows and floating controls.

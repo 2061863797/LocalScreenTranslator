@@ -127,3 +127,4 @@ venv\Scripts\pythonw.exe run.py
 | 数据和日志路径 | 便携模式位于程序根目录，安装版位于 `%LOCALAPPDATA%\LocalScreenTranslator` |
 
 [设置详解](./SETTINGS.md) · [运行资源说明](./runtime/README.md) · [第三方许可](./NOTICE) · [源码许可](./LICENSE)
+界面主题可在「设置→常规→界面外观」中切换深色模式和浅色模式，保存后立即应用于各个应用界面。
