@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEventLoop, QObject, QSharedMemory, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QSharedMemory, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -122,6 +122,7 @@ class App:
         self.screenshot_replacement = ReplacementOverlay()
         self.screenshot_ctrl = OverlayCtrl("screenshot")
         self._screenshot_request_id = 0
+        self._word_request_id = 0
         # 最近一次截屏的结果；切换显示方式、换语言时复用原图
         self._screenshot_job: ScreenshotJob | None = None
         self.region_frame = RegionWatchFrame()
@@ -246,7 +247,7 @@ class App:
         self._watch_profile: str | None = None  # "window" | "region"
         self._pending_mode = None  # 当前框选动作的用途（None=非主流程发起）
         self._window_picker: WindowPicker | None = None  # 选窗对话框（互斥用）
-        self._stopping_watch = False  # 停线程时 processEvents 防重入
+        self._stopping_watch = False  # 停止请求期间防重入
 
         self.selector.region_selected.connect(self._on_region)
         self.selector.cancelled.connect(self._on_region_cancelled)
@@ -714,20 +715,28 @@ class App:
             return
         if not self._ensure_translation_ready():
             return
+        self._word_request_id += 1
         self._word_selection_service.fetch_selection()
 
     def _on_word_text_ready(self, text: str, x: int, y: int):
         if self._quitting:
             return
         self.log.info("划词拿到文本 chars=%d", len(text))
+        request_id = self._word_request_id
+        target = self.translate_win.target_language
+
+        def current():
+            return (not self._quitting and request_id == self._word_request_id
+                    and target == self.translate_win.target_language)
+
         worker = OcrTranslateWorker(
             self.ocr, self.translator, self.cfg, text=text,
-            target_language=self.translate_win.target_language,
+            target_language=target,
         )
         worker.finished_ok.connect(
-            lambda s, t: self._show_word_result(x, y, s, t)
+            lambda s, t: self._show_word_result(x, y, s, t) if current() else None
         )
-        worker.failed.connect(self._show_error)
+        worker.failed.connect(lambda message: self._show_error(message) if current() else None)
         self._run_worker(worker)
 
     def _on_word_fetch_failed(self):
@@ -928,29 +937,16 @@ class App:
             w.deleteLater()
 
     def _join_watcher(self, w, *, label: str = "监视线程") -> bool:
-        """请求停止并短暂等待；尽量少进事件循环，避免停线程时重入开新会话。"""
+        """仅请求停止；推理尚未返回时由 finished 信号回收，不阻塞主线程。"""
         if w is None:
             return True
         self._disconnect_watcher(w)
-        w.stop()
         was = self._stopping_watch
         self._stopping_watch = True
         try:
-            # 先纯等待，不处理用户输入事件
-            if w.wait(1500):
-                self._drop_retired_watcher(w)
-                return True
-            # 仍在跑：少量 processEvents（排除用户输入）保 UI 不假死
-            for _ in range(10):
-                if not w.isRunning():
-                    break
-                self.qapp.processEvents(
-                    QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
-                )
-                if w.wait(100):
-                    break
+            w.stop()
             if w.isRunning():
-                self.log.warning("%s仍在运行（可能卡在翻译请求），UI 已关闭", label)
+                self.log.info("%s正在后台退出", label)
                 self._retain_watcher(w)
                 return False
             self._drop_retired_watcher(w)
@@ -961,7 +957,7 @@ class App:
     def _stop_continuous_translate(self, reason: str = "已停止监视"):
         """停止窗口/区域持续翻译：先关 UI，再停线程，避免「关不掉」。"""
         if self._stopping_watch and self._watcher is None:
-            # 已在停止流程中，避免 processEvents 重入再开会话
+            # 已在停止流程中，避免重入再开会话
             self._hide_watch_ui()
             self._cancel_continuous_select()
             return
@@ -1057,18 +1053,10 @@ class App:
             if not self._join_watcher(old, label="旧监视线程"):
                 self.log.warning("旧监视线程尚未退出，本次启动已取消")
                 return
-        # 上次超时保留的线程可能还在跑最后一帧（卡在翻译请求），
-        # 此时主动再次触发 abort 并快速回收，避免两路并行或永久阻塞。
-        if self._retired_watchers:
-            for rw in self._retired_watchers:
-                try:
-                    rw.stop()
-                    rw.wait(300)
-                except Exception:
-                    pass
-            self._retired_watchers = [
-                w for w in self._retired_watchers if w.isRunning()
-            ]
+        # 等 finished 信号回收旧线程，期间拒绝并行启动。
+        for rw in list(self._retired_watchers):
+            if not rw.isRunning():
+                self._drop_retired_watcher(rw)
         if self._retired_watchers:
             self.log.warning(
                 "仍有 %d 个旧监视线程未退出（等待资源释放中），本次启动已取消",
@@ -1488,6 +1476,7 @@ class App:
             for worker in getattr(self, "_workers", ()):
                 worker.requestInterruption()
         if target_changed:
+            self._word_request_id = getattr(self, "_word_request_id", 0) + 1
             self._last_target_language = new_target
 
         translation_changed = False
@@ -1538,6 +1527,7 @@ class App:
             worker.requestInterruption()
         self.cfg.pop("source_language", None)
         self.cfg["target_language"] = target
+        self._word_request_id = getattr(self, "_word_request_id", 0) + 1
         self._last_target_language = target
         config.save(self.cfg)
         self.translate_win.sync_language_from_cfg()

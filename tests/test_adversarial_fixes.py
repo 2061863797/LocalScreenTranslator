@@ -7,7 +7,7 @@ import threading
 import unittest
 import warnings
 import weakref
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -319,6 +319,31 @@ class LiveCompletenessTests(_RouterTestCase):
         watcher._result_manager.dispatch_history.assert_called_once()
 
 
+class WordResultTests(unittest.TestCase):
+    def test_latest_selection_wins_even_when_older_worker_finishes_last(self):
+        app = App.__new__(App)
+        app._word_request_id = 0
+        app._quitting = False
+        app._word_selection_service = Mock(is_busy=False)
+        app._ensure_translation_ready = Mock(return_value=True)
+        app.translate_win = Mock(target_language="简体中文")
+        app.ocr, app.translator, app.log = Mock(), Mock(), Mock()
+        app.cfg = {"history_enabled": False}
+        app._run_worker, app._show_error = Mock(), Mock()
+        first, second = Mock(), Mock()
+        with patch("app.main.OcrTranslateWorker", side_effect=[first, second]):
+            for text in ("A", "B"):
+                app._word_translate()
+                app._on_word_text_ready(text, 1, 2)
+        second.finished_ok.connect.call_args.args[0]("B", "乙")
+        first.finished_ok.connect.call_args.args[0]("A", "甲")
+        first.failed.connect.call_args.args[0]("旧错误")
+        app.translate_win.target_language = "English"
+        second.failed.connect.call_args.args[0]("已换语言")
+        app._show_error.assert_not_called()
+        app.translate_win.show_result.assert_called_once_with("B", "乙", 13, 18)
+
+
 class WatcherLifetimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -337,6 +362,7 @@ class WatcherLifetimeTests(unittest.TestCase):
         )
         watcher._running = False
         watcher.start()
+        self.assertTrue(watcher.wait(3000))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             self.assertTrue(app._join_watcher(watcher))
@@ -364,7 +390,11 @@ class WatcherLifetimeTests(unittest.TestCase):
         watcher.start()
         try:
             self.assertTrue(entered.wait(1))
-            app._retain_watcher(watcher)
+            app._stopping_watch = False
+            app.log = Mock()
+            with warnings.catch_warnings(), patch.object(watcher, "wait", side_effect=AssertionError):
+                warnings.simplefilter("ignore", RuntimeWarning)
+                self.assertFalse(app._join_watcher(watcher))
             self.assertIn(watcher, app._retired_watchers)
             self.assertIsNot(getattr(watcher, "_delete_scheduled", False), True)
         finally:

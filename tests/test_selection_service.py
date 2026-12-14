@@ -12,6 +12,13 @@ class TestWordSelectionService(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    @classmethod
+    def tearDownClass(cls):
+        # 在 Qt 销毁前释放离屏剪贴板接管的 QMimeData，不触碰系统剪贴板。
+        if cls.app.platformName() == "offscreen":
+            cls.app.clipboard().clear()
+            cls.app.processEvents()
+
     def test_clone_mime_data_preserves_formats(self):
         source = QMimeData()
         source.setText("hello world")
